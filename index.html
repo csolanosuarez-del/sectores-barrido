@@ -21,13 +21,14 @@ body.amplio main{grid-template-columns:1fr}body.amplio #izq,body.amplio #filtros
 main{flex:1;display:flex;min-height:0}#izq,#der{flex:1;border:0}#der{display:none}body.plano #izq{display:none}body.plano #der{display:flex}#tabla{max-height:none}#mapa{min-height:0}#amp{display:none}#ficha{font-size:12px}
 thead{display:none}table,tbody{display:block}tbody tr{display:flex;flex-wrap:wrap;column-gap:8px;padding:8px;border-bottom:1px solid #d5ded8}td{border:0;padding:0}td:nth-child(5){flex-basis:100%;color:#556}td:nth-child(6)::after{content:" km"}}
 @media print{@page{margin:8mm}body{display:block;height:auto;background:#fff}body>*{display:none!important}body>#hoja{display:block!important;text-align:center}#hoja img{max-width:100%;max-height:250mm}#hoja p{margin:0 0 3mm;font-size:12px}}
+#tot{padding:0 12px 7px;font-size:12px;color:#445}#tot span{display:inline-block;margin-right:10px}
 </style></head><body>
 <header><b>Sectores de Barrido · Santa Cruz de la Sierra</b><span id="estado">Falta cargar los planos</span>
 <button id="bf">Filtros</button><button id="xls">⬇ Excel</button><label class="btn">📂 Cargar PDF de planos<input id="pdf" type="file" accept="application/pdf,.pdf" hidden></label></header>
 <div id="filtros"><label>Código de sector / zona<input id="q" type="search" placeholder="Ej. 1-001 o mercado"></label></div>
 <div id="tabs"><button id="tl" class="on">Lista</button><button id="tp">Plano</button></div>
-<main><section id="izq"><div id="res"></div><div id="tabla"><table><thead><tr><th>Código</th><th>Zona / calle</th><th>UV</th><th>Turno</th><th>Frecuencia</th><th>Km</th></tr></thead><tbody></tbody></table></div></section>
-<section id="der"><div id="ficha">Elige un sector de la lista.</div><div id="barra"><button id="ant">◀ Anterior</button><button id="sig">Siguiente ▶</button><button id="menos">−</button><button id="mas">+</button><button id="ajus">Ver completo</button><button id="amp">⛶ Ampliar plano</button><button id="imp">🖨 Imprimir</button></div>
+<main><section id="izq"><div id="res"></div><div id="tot"></div><div id="tabla"><table><thead><tr><th>Código</th><th>Zona / calle</th><th>UV</th><th>Turno</th><th>Frecuencia</th><th>Km</th></tr></thead><tbody></tbody></table></div></section>
+<section id="der"><div id="ficha">Elige un sector de la lista.</div><div id="barra"><button id="ant">◀ Anterior</button><button id="sig">Siguiente ▶</button><button id="menos">−</button><button id="mas">+</button><button id="ajus">Ver completo</button><button id="amp">⛶ Ampliar plano</button><button id="imp">🖨 Imprimir</button><button id="wa">📲 WhatsApp</button></div>
 <div id="mapa"><div id="aviso">Carga el PDF de planos con el botón de arriba. El archivo se lee en tu computadora y no se sube a internet.</div></div></section></main>
 <div id="hoja"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -43,11 +44,19 @@ for(const f of F){const o=[...new Set(D.flatMap(r=>vals(r,f)))].sort((a,b)=>a.lo
  $('#filtros').insertAdjacentHTML('beforeend',`<label>${f[1]}<select id="f_${f[0]}"><option value="">Todos</option>${o.map(v=>`<option>${esc(v)}</option>`).join('')}</select></label>`)}
 $('#filtros').insertAdjacentHTML('beforeend','<button id="limpiar">Limpiar filtros</button>');
 let lista=D,sel=null,doc=null,pags={},zoom=1,turno=0,tarea=null,carga=0;
-function filtrar(){const q=$('#q').value.trim().toLowerCase();
- lista=D.filter(r=>(!q||(r.cod+' '+r.zona).toLowerCase().includes(q))&&F.every(f=>{const v=$('#f_'+f[0]).value;return !v||vals(r,f).includes(v)}));
+function filtrar(){const q=$('#q').value.trim().toLowerCase(),sv=Object.fromEntries(F.map(f=>[f[0],$('#f_'+f[0]).value]));
+ const pasa=(r,omite)=>(!q||(r.cod+' '+r.zona).toLowerCase().includes(q))&&F.every(f=>f===omite||!sv[f[0]]||vals(r,f).includes(sv[f[0]]));
+ for(const f of F){const n={};D.filter(r=>pasa(r,f)).forEach(r=>new Set(vals(r,f)).forEach(v=>n[v]=(n[v]||0)+1));const a=sv[f[0]];if(a&&!n[a])n[a]=0;
+  const sl=$('#f_'+f[0]);sl.innerHTML='<option value="">Todos</option>'+Object.keys(n).sort((x,y)=>x.localeCompare(y,'es',{numeric:true})).map(v=>`<option value="${esc(v)}">${esc(v)} (${n[v]})</option>`).join('');sl.value=a}
+ lista=D.filter(r=>pasa(r));
  $('#res').textContent=`${lista.length} de ${D.length} sectores · ${lista.reduce((s,r)=>s+(+r.km||0),0).toFixed(2)} km eje`;
+ totales();
  $('tbody').innerHTML=lista.map(r=>`<tr data-c="${esc(r.cod)}" class="${r===sel?'sel':''}"><td><b>${esc(r.cod)}</b></td><td>${esc(r.zona)}</td><td>${esc(r.uv)}</td><td>${esc(r.turno)}</td><td>${esc(r.dias)}</td><td>${(+r.km||0).toFixed(2)}</td></tr>`).join('');
  if(lista.length&&!lista.includes(sel))elegir(lista[0])}
+const num=v=>(+v||0), r1=v=>(Math.round(v*10)/10).toLocaleString('es-BO');
+function totales(){const s=k=>lista.reduce((a,r)=>a+num(r[k]),0),g={};
+ for(const r of lista){const t=g[r.turno]||(g[r.turno]={n:0,km:0});t.n++;t.km+=num(r.km)}
+ $('#tot').innerHTML=`<div><b>Personal:</b> <span>Diurno ${r1(s('pd'))}</span><span>Mantenimiento ${r1(s('pm'))}</span><span>Nocturno ${r1(s('pn'))}</span><span><b>Total ${r1(s('pt'))}</b></span></div><div><b>Km eje por turno:</b> ${Object.entries(g).map(([k,v])=>`<span>${esc(k)}: ${v.km.toFixed(2)} km (${v.n})</span>`).join('')}</div>`}
 function elegir(r){sel=r;document.querySelectorAll('tbody tr').forEach(t=>{const s=t.dataset.c===r.cod;t.classList.toggle('sel',s);if(s)t.scrollIntoView({block:'nearest'})});
  $('#ficha').innerHTML=`<b style="font-size:18px">Sector ${esc(r.cod)}</b> · ${esc(r.zona)}<br>UV ${esc(r.uv)} · Distrito ${esc(r.distrito)} · ${esc(r.anillo)}<br>${esc(r.turno)} · ${esc(r.dias)} (${esc(r.dm)} días/mes)<br>${(+r.km||0).toFixed(3)} km eje · Personal: ${esc(r.pt)}`;
  dibujar()}
@@ -96,5 +105,11 @@ $('#xls').onclick=()=>{if(!window.XLSX){alert('Se necesita internet para exporta
  const H=[['cod','Código'],['zona','Zona / calle'],['anillo','Anillo'],['distrito','Distrito'],['uv','UV'],['turno','Turno'],['dias','Frecuencia'],['km','Km eje'],['dm','Días al mes'],['vcs','Veces por turno'],['totkm','Total km'],['pd','P. diurno'],['pm','P. mantenimiento'],['pn','P. nocturno'],['pt','Total personal']];
  const ws=XLSX.utils.aoa_to_sheet([H.map(h=>h[1]),...lista.map(r=>H.map(h=>r[h[0]]))]);ws['!cols']=H.map((h,i)=>({wch:i==1||i==6?32:i==5?30:14}));ws['!autofilter']={ref:ws['!ref']};
  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Sectores');XLSX.writeFile(wb,'Sectores_filtrados.xlsx')};
+$('#wa').onclick=()=>{const r=sel;if(!r)return;
+ let t=`*Sector ${r.cod}* - ${r.zona}\nUV ${r.uv} · Distrito ${r.distrito}\nTurno: ${r.turno}\nFrecuencia: ${r.dias}\nKm eje: ${num(r.km).toFixed(3)} · Personal: ${r.pt}`;
+ if(WEB)t+=`\nPlano: ${location.origin+location.pathname}#${encodeURIComponent(r.cod)}`;
+ open('https://wa.me/?text='+encodeURIComponent(t),'_blank')};
 filtrar();
+function desdeEnlace(){const r=D.find(x=>x.cod===decodeURIComponent(location.hash.slice(1)));if(!r)return;if(!lista.includes(r))$('#limpiar').click();elegir(r);vista(true)}
+onhashchange=desdeEnlace;desdeEnlace();
 </script></body></html>
