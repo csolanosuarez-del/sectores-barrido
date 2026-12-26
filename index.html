@@ -51,9 +51,10 @@ function filtrar(){const q=$('#q').value.trim().toLowerCase();
 function elegir(r){sel=r;document.querySelectorAll('tbody tr').forEach(t=>{const s=t.dataset.c===r.cod;t.classList.toggle('sel',s);if(s)t.scrollIntoView({block:'nearest'})});
  $('#ficha').innerHTML=`<b style="font-size:18px">Sector ${esc(r.cod)}</b> · ${esc(r.zona)}<br>UV ${esc(r.uv)} · Distrito ${esc(r.distrito)} · ${esc(r.anillo)}<br>${esc(r.turno)} · ${esc(r.dias)} (${esc(r.dm)} días/mes)<br>${(+r.km||0).toFixed(3)} km eje · Personal: ${esc(r.pt)}`;
  dibujar()}
-async function dibujar(){if(!doc||!sel)return;const mio=++turno,n=pags[sel.cod];if(tarea)tarea.cancel();
- if(!n){$('#mapa').innerHTML='<div id="aviso">No encontré el plano de este sector en el PDF.</div>';return}
- const p=await doc.getPage(n);if(mio!==turno)return;const m=$('#mapa'),b=p.getViewport({scale:1});
+async function dibujar(){if(!sel||!window.pdfjsLib||(!doc&&!WEB))return;const mio=++turno;if(tarea)tarea.cancel();
+ let p;if(!doc)$('#mapa').innerHTML='<div id="aviso">Descargando plano…</div>';
+ try{p=await pagina(sel)}catch(x){if(mio===turno)$('#mapa').innerHTML='<div id="aviso">No se pudo descargar el plano. Revisa tu conexión y que los archivos planos1.pdf, planos2.pdf… estén publicados.</div>';return}
+ if(mio!==turno)return;if(!p){$('#mapa').innerHTML='<div id="aviso">No encontré el plano de este sector en el PDF.</div>';return}const m=$('#mapa'),b=p.getViewport({scale:1});
  const e=Math.max(.2,Math.min((m.clientWidth-20)/b.width,(m.clientHeight-20)/b.height))*zoom,d=window.devicePixelRatio||1,v=p.getViewport({scale:e*d});
  const c=document.createElement('canvas');c.width=v.width;c.height=v.height;c.style.width=v.width/d+'px';
  tarea=p.render({canvasContext:c.getContext('2d'),viewport:v});try{await tarea.promise}catch(x){return}if(mio===turno)m.replaceChildren(c)}
@@ -69,14 +70,13 @@ async function abrir(buf){const id=++carga;$('#estado').textContent='Abriendo PD
  catch(x){console.error(x);$('#estado').textContent='No se pudo abrir el PDF'}}
 function bd(modo,fn){return new Promise(ok=>{try{const q=indexedDB.open('barrido',1);q.onupgradeneeded=()=>q.result.createObjectStore('a');q.onerror=()=>ok();
  q.onsuccess=()=>{const r=fn(q.result.transaction('a',modo).objectStore('a'));r.onsuccess=()=>ok(r.result);r.onerror=()=>ok()}}catch(x){ok()}})}
-async function inicio(){const g=await bd('readonly',s=>s.get('pdf'));
- if(location.protocol.startsWith('http')){let marca=null;
-  try{const h=await fetch('planos.pdf',{method:'HEAD',cache:'no-store'});if(h.ok)marca=h.headers.get('etag')||h.headers.get('last-modified')||h.headers.get('content-length')}catch(x){}
-  const v=await bd('readonly',s=>s.get('marca'));
-  if(marca&&!(g&&v===marca)){$('#estado').textContent='Descargando planos, espera…';
-   try{const r=await fetch('planos.pdf',{cache:'no-store'});if(r.ok){const f=await r.blob();if(!carga&&await abrir(await f.arrayBuffer())){await bd('readwrite',s=>s.put(f,'pdf'));bd('readwrite',s=>s.put(marca,'marca'))}return}}catch(x){$('#estado').textContent='No se pudieron descargar los planos'}}}
- if(g&&!carga)abrir(await g.arrayBuffer())}
+const POR=60,WEB=location.protocol.startsWith('http'),partesPDF={};
+function parte(n){if(!partesPDF[n]){partesPDF[n]=(async()=>{const r=await fetch(`planos${n}.pdf`);if(!r.ok)throw new Error(r.status);return pdfjsLib.getDocument({data:await r.arrayBuffer()}).promise})();partesPDF[n].catch(()=>delete partesPDF[n])}return partesPDF[n]}
+async function pagina(r){if(doc)return pags[r.cod]?doc.getPage(pags[r.cod]):null;if(!WEB)return null;const i=D.indexOf(r);return (await parte(Math.floor(i/POR)+1)).getPage(i%POR+1)}
+async function inicio(){if(WEB){$('#estado').textContent='Planos en línea';dibujar();return}
+ const g=await bd('readonly',s=>s.get('pdf'));if(g&&!carga)abrir(await g.arrayBuffer())}
 if(window.pdfjsLib){inicio()}else $('#estado').textContent='Se necesita internet para mostrar los planos';
+if(WEB)$('#pdf').parentElement.style.display='none';
 $('#pdf').onchange=async e=>{const f=e.target.files[0];if(f&&await abrir(await f.arrayBuffer()))bd('readwrite',s=>s.put(f,'pdf'))};
 $('#filtros').oninput=filtrar;$('#limpiar').onclick=()=>{$('#q').value='';F.forEach(f=>$('#f_'+f[0]).value='');filtrar()};
 $('tbody').onclick=e=>{const t=e.target.closest('tr');if(t){elegir(D.find(r=>r.cod===t.dataset.c));vista(true)}};
@@ -88,8 +88,8 @@ function vista(p){document.body.classList.toggle('plano',p);document.body.classL
 $('#tl').onclick=()=>vista(false);$('#tp').onclick=()=>vista(true);
 $('#bf').onclick=()=>{if(!document.body.classList.contains('ver-filtros'))vista(false);document.body.classList.toggle('ver-filtros')};
 $('#amp').onclick=()=>{const a=document.body.classList.toggle('amplio');$('#amp').textContent=a?'☰ Ver lista':'⛶ Ampliar plano';zoom=1;dibujar()};
-$('#imp').onclick=async()=>{const r=sel,n=r&&doc&&pags[r.cod];if(!n){alert('Primero carga el PDF y elige un sector con plano.');return}
- const p=await doc.getPage(n),b=p.getViewport({scale:1}),v=p.getViewport({scale:2200/b.height}),c=document.createElement('canvas');c.width=v.width;c.height=v.height;
+$('#imp').onclick=async()=>{const r=sel;let p;try{p=r&&window.pdfjsLib&&await pagina(r)}catch(x){}if(!p){alert('No hay plano disponible para este sector.');return}
+ const b=p.getViewport({scale:1}),v=p.getViewport({scale:2200/b.height}),c=document.createElement('canvas');c.width=v.width;c.height=v.height;
  await p.render({canvasContext:c.getContext('2d'),viewport:v,intent:'print'}).promise;const img=new Image();img.src=c.toDataURL('image/jpeg',.92);await img.decode();
  $('#hoja').innerHTML=`<p><b>Sector ${esc(r.cod)}</b> · ${esc(r.zona)} · ${esc(r.turno)} · ${esc(r.dias)} · Personal: ${esc(r.pt)}</p>`;$('#hoja').append(img);print()};
 $('#xls').onclick=()=>{if(!window.XLSX){alert('Se necesita internet para exportar a Excel.');return}if(!lista.length){alert('No hay sectores para exportar.');return}
